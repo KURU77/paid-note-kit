@@ -1,0 +1,3 @@
+# 書き出した記録は含めない
+paid-note-kit-*.json
+node_modules/
