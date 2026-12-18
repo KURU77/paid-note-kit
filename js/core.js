@@ -40,6 +40,7 @@
       ideas: arr(s.ideas, []),
       money: arr(s.money, []),
       incomeLine: Number.isFinite(s.incomeLine) ? s.incomeLine : base.incomeLine,
+      seedVersion: Number(s.seedVersion) || 0,
     };
   }
 
@@ -88,6 +89,14 @@
     return added;
   }
 
+  // 初期データ（連載の予定など）を、まだ入れていない版のときだけ足す
+  function applySeed(s, seed) {
+    if (!seed || (s.seedVersion || 0) >= seed.version) return false;
+    merge(s, JSON.parse(JSON.stringify(seed)));
+    s.seedVersion = seed.version;
+    return true;
+  }
+
   // ---- 勉強時間 ----
   const pad = (n) => String(n).padStart(2, '0');
   const localDate = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -119,7 +128,7 @@
       .map((x) => [x.date.replace(/-/g, '/'), x.cat, (x.memo || '').replace(/[\t\r\n]+/g, ' '), Number(x.min) || 0].join('\t')).join('\n');
   }
 
-  const api = { merge, localDate, minutesBetween, weekStart, clock, hm, studySummary, sessionsTSV, uid, initialState, normalize, checkProgress, yearSummary, years, sortPlans };
+  const api = { applySeed, merge, localDate, minutesBetween, weekStart, clock, hm, studySummary, sessionsTSV, uid, initialState, normalize, checkProgress, yearSummary, years, sortPlans };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Core = api;
 })(this);

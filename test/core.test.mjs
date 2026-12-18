@@ -93,3 +93,17 @@ test('Excel に貼る形（日付・区分・内容・時間）', () => {
   ]);
   assert.equal(tsv, '2026/12/18\t人文科学\t日本史 テーマ1 2\t90\n2026/12/19\t院試\t\t30');
 });
+
+test('初期データ（連載の予定）は一度だけ足され、消したものは戻らない', () => {
+  const s = C.normalize(null, D);
+  assert.equal(C.applySeed(s, D.seed), true);
+  assert.equal(s.series.length, D.seed.series.length);
+  assert.ok(s.series.every((x) => Array.isArray(x.needs)));
+  assert.equal(s.plans.length, D.seed.plans.length);
+  s.series.pop();
+  assert.equal(C.applySeed(C.normalize(JSON.parse(JSON.stringify(s)), D), D.seed), false);
+  // 古い保存データ（seedVersion なし・自分の予定あり）にも足される
+  const old = C.normalize({ tips: [], series: [{ id: 'mine', title: '自分の回' }] }, D);
+  C.applySeed(old, D.seed);
+  assert.equal(old.series.length, D.seed.series.length + 1);
+});

@@ -12,7 +12,7 @@
   let state;
   try { state = C.normalize(JSON.parse(localStorage.getItem(KEY)), D); } catch { state = C.initialState(D); }
   const save = () => localStorage.setItem(KEY, JSON.stringify(state));
-  if (!localStorage.getItem(KEY)) save();
+  if (C.applySeed(state, D.seed) || !localStorage.getItem(KEY)) save();
 
   // 削除は「元に戻す」で取り消せるようにする
   let undoSnap = null, toastTimer;
