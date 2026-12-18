@@ -1,4 +1,4 @@
-// 画面。ルートは #/ #/tips #/ideas #/plans #/plan/<id> #/money #/data
+// 画面。ルートは #/ #/series #/series/<id> #/timer #/tips #/ideas #/plans #/plan/<id> #/money #/data
 (() => {
   const KEY = 'paid-note-kit';
   const D = window.DEFAULTS, C = window.Core;
@@ -26,11 +26,12 @@
   function snapThen(fn, msg) { const snap = JSON.stringify(state); fn(); save(); render(); toast(msg, true); undoSnap = snap; }
 
   // ---------- ナビ ----------
-  const PAGES = [['', 'ホーム', 'ホーム'], ['tips', '心得', '心得'], ['ideas', 'ネタ帳', 'ネタ帳'], ['plans', '記事プラン', 'プラン'], ['money', 'お金', 'お金'], ['data', '設定・データ', '設定']];
+  const PAGES = [['', 'ホーム', 'ホーム'], ['series', 'note予定', '予定'], ['timer', '勉強タイマー', '計測'], ['tips', '心得', '心得'], ['ideas', 'ネタ帳', 'ネタ'], ['plans', '記事プラン', 'プラン'], ['money', 'お金', 'お金'], ['data', '設定・データ', '設定']];
   function renderNav(page) {
     nav.innerHTML = `<div class="brand">有料note<br>準備帳</div>` + PAGES.map(([k, wide, narrow]) => {
       const cur = page === k || (k === 'plans' && page === 'plan');
-      return `<a href="#/${k}"${cur ? ' aria-current="page"' : ''}><span class="wide">${wide}</span><span class="narrow">${narrow}</span></a>`;
+      const dot = k === 'timer' && state.timer ? '<i class="rec" aria-label="計測中"></i>' : '';
+      return `<a href="#/${k}"${cur ? ' aria-current="page"' : ''}>${dot}<span class="wide">${wide}</span><span class="narrow">${narrow}</span></a>`;
     }).join('');
   }
 
@@ -63,16 +64,133 @@
       ${s.income > line ? '<p class="warn">目安の線を超えました。確定申告と扶養について確認してください（心得の「お金・税金」）。</p>' : s.income > line * 0.7 ? '<p class="warn">目安の線の7割を超えています。</p>' : ''}`;
   }
 
+  // ---------- 勉強タイマー ----------
+  const hhmm = (ts) => { const d = new Date(ts); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  function startTimer(cat) {
+    let msg = `「${cat}」の計測を始めました`;
+    if (state.timer) { const prev = stopTimer(true); msg = `「${cat}」に切り替えました` + (prev ? `（前の区分 ${C.hm(prev.min)}を記録）` : ''); }
+    state.timer = { cat, start: Date.now() };
+    save(); render(); toast(msg);
+  }
+  // 止めて記録する。1分未満は記録しない
+  function stopTimer(silent) {
+    const t = state.timer; if (!t) return null;
+    state.timer = null;
+    const end = Date.now(), min = C.minutesBetween(t.start, end);
+    let x = null;
+    if (min >= 1) {
+      x = { id: C.uid(), created: end, date: C.localDate(t.start), cat: t.cat, start: t.start, end, min, memo: '', copied: false };
+      state.sessions.push(x);
+    }
+    save();
+    if (!silent) {
+      render();
+      toast(x ? `「${t.cat}」${C.hm(min)}を記録しました` : '1分未満だったので記録しませんでした');
+      if (x && min > 240) editSession(x, '4時間を超えています。止め忘れなら時間を直してください');
+    }
+    return x;
+  }
+  function editSession(x, note) {
+    ask(note ? '時間を確かめる' : '記録を直す', `${note ? `<p class="warn">${esc(note)}</p>` : ''}
+      <div class="grid2"><label class="field">日付<input type="date" name="date" value="${esc(x.date)}" required></label>
+      <label class="field">時間（分）<input type="number" name="min" min="1" value="${esc(x.min)}" required></label></div>
+      <label class="field">区分<select name="cat">${opts(state.studyCats, x.cat)}</select></label>
+      <label class="field">内容（教材・テーマなど）<input name="memo" value="${esc(x.memo)}" placeholder="例：スー過去 人文 日本史 テーマ1〜2"></label>`,
+      (v) => Object.assign(x, { date: v.date, min: Math.max(1, Number(v.min) || 1), cat: v.cat, memo: v.memo.trim() }));
+  }
+  const elapsed = () => (state.timer ? C.clock(Date.now() - state.timer.start) : '0:00:00');
+  function timerCard(compact) {
+    const t = state.timer;
+    return `<section class="panel timer-face${t ? ' on' : ''}">
+      <div class="timer-top"><div><div class="elapsed" data-elapsed>${elapsed()}</div>
+        <p class="sub">${t ? `<b>${esc(t.cat)}</b> を計測中（${hhmm(t.start)} から）` : '区分を押すと計測が始まります'}</p></div>
+        ${t ? '<button class="btn stop" data-act="timer-stop">止めて記録</button>' : ''}</div>
+      <div class="cat-grid${compact ? ' compact' : ''}">${state.studyCats.map((c) => {
+        const on = t && t.cat === c;
+        return `<button class="cat${on ? ' on' : ''}" data-act="timer-cat" data-cat="${esc(c)}" aria-pressed="${!!on}">${esc(c)}${on ? '<small>押すと止まる</small>' : ''}</button>`;
+      }).join('')}</div></section>`;
+  }
+  function timer() {
+    const sum = C.studySummary(state.sessions, today());
+    const unsent = state.sessions.filter((x) => !x.copied).length;
+    const recent = [...state.sessions].sort((a, b) => (b.start || b.created || 0) - (a.start || a.created || 0)).slice(0, 40);
+    let lastDate = '';
+    const items = recent.map((x) => {
+      const head = x.date !== lastDate ? `<li class="date-head">${fmtDate(x.date)}</li>` : '';
+      lastDate = x.date;
+      return head + `<li><div><b>${esc(x.cat)}</b>　${C.hm(Number(x.min) || 0)}${x.copied ? ' <span class="tag done">転記済み</span>' : ''}
+        <small>${x.start ? hhmm(x.start) + '〜' + hhmm(x.end) : '手で追加'}${x.memo ? '　' + esc(x.memo) : ''}</small></div>
+        <span class="row-btns"><button class="ghost" data-act="edit-session" data-id="${x.id}">直す</button><button class="ghost" data-act="del-session" data-id="${x.id}">削除</button></span></li>`;
+    }).join('');
+    const cats = Object.entries(sum.byCat).sort((a, b) => b[1] - a[1]);
+    return `<h1>勉強タイマー</h1>
+      <p class="sub">区分を押すと計測が始まり、もう一度押すと止まって記録されます。計測中に別の区分を押すと、そこまでを記録して切り替わります。画面を閉じても計測は続きます。</p>
+      ${timerCard(false)}
+      <div class="split">
+        <section class="panel"><h2>集計</h2>
+          <p class="big">今日 <b>${C.hm(sum.today)}</b></p><p class="big">今週 <b>${C.hm(sum.week)}</b> <small>（${fmtDate(sum.weekStart)} の週）</small></p>
+          ${cats.length ? `<ul class="list">${cats.map(([c, m]) => `<li><span>${esc(c)}</span><span class="num">${C.hm(m)}</span></li>`).join('')}</ul>` : ''}</section>
+        <section class="panel"><h2>勉強記録.xlsx に写す</h2>
+          <p class="sub">「日次ログ」シートの A 列（日付）で、空いている一番上のセルを選んで貼り付けてください。日付・区分・内容・時間（分）の 4 列が入ります。</p>
+          <div class="actions"><button class="btn" data-act="copy-sessions"${unsent ? '' : ' disabled'}>まだ写していない記録をコピー（${unsent} 件）</button></div>
+          <div class="actions"><button class="ghost" data-act="add-session">記録を手で追加</button></div></section>
+      </div>
+      <section><h2>記録</h2>${items ? `<ul class="list sessions">${items}</ul>` : '<p class="empty">まだありません。</p>'}</section>`;
+  }
+
+  // ---------- note予定 ----------
+  const sortSeries = (list) => [...list].sort((a, b) => (Number(a.no) || 999) - (Number(b.no) || 999) || (a.date || '').localeCompare(b.date || ''));
+  function seriesCard(x) {
+    const done = x.needs.filter((n) => n.done).length;
+    return `<a class="card plan" href="#/series/${x.id}">
+      <header><b>${x.no ? `第${esc(x.no)}回　` : ''}${esc(x.title || '（無題）')}</b><span class="tag${x.status === '公開済み' ? ' done' : ''}">${esc(x.status)}</span></header>
+      <p class="sub">${x.date ? (x.status === '公開済み' ? '公開 ' : '予定 ') + fmtDate(x.date) : '日付未定'}</p>
+      ${x.needs.length ? `<div class="meter"><span>必要な情報・準備</span><i><b style="width:${(done / x.needs.length) * 100}%"></b></i><span class="num">${done}/${x.needs.length}</span></div>` : ''}
+    </a>`;
+  }
+  function seriesList() {
+    return `<div class="title-row"><h1>note予定</h1><button class="btn" data-act="new-series">回を追加</button></div>
+      <p class="sub">連載の各回について、公開予定日・内容案・書くために必要な情報をまとめておきます。</p>
+      ${state.series.length ? `<div class="cards">${sortSeries(state.series).map(seriesCard).join('')}</div>` : '<p class="empty">まだありません。「回を追加」から作るか、「設定・データ」の「追加で読み込む」で予定のファイルを読み込んでください。</p>'}`;
+  }
+  function seriesDetail(id) {
+    const x = state.series.find((s) => s.id === id);
+    if (!x) return '<h1>見つかりません</h1><p><a href="#/series">note予定へ戻る</a></p>';
+    const done = x.needs.filter((n) => n.done).length;
+    return `<p><a href="#/series">← note予定</a></p>
+      <div class="split">
+      <form class="panel" data-form="series" data-id="${x.id}"><h2>${x.no ? `第${esc(x.no)}回` : '内容'}</h2>
+        <div class="grid3"><label class="field">回<input name="no" type="number" min="0" value="${esc(x.no)}"></label>
+        <label class="field">状態<select name="status">${opts(D.seriesStatuses, x.status)}</select></label>
+        <label class="field">${x.status === '公開済み' ? '公開日' : '公開予定日'}<input name="date" type="date" value="${esc(x.date)}"></label></div>
+        <label class="field">タイトル（仮）<input name="title" value="${esc(x.title)}" required></label>
+        <label class="field">URL（公開後）<input name="url" type="url" value="${esc(x.url)}" placeholder="https://note.com/..."></label>
+        ${x.url ? `<p class="sub"><a href="${esc(x.url)}" target="_blank" rel="noopener">記事を開く</a></p>` : ''}
+        <label class="field">ねらい・読んでほしい人<textarea name="aim" rows="2">${esc(x.aim)}</textarea></label>
+        <label class="field">内容案（見出しの順）<textarea name="outline" rows="12">${esc(x.outline)}</textarea></label>
+        <label class="field">メモ<textarea name="memo" rows="3">${esc(x.memo)}</textarea></label>
+        <div class="actions"><button class="btn">保存</button><button type="button" class="ghost" data-act="del-series" data-id="${x.id}">この回を削除</button></div>
+      </form>
+      <section class="panel"><div class="title-row"><h2>必要な情報・準備</h2><span class="num">${done}/${x.needs.length}</span></div>
+        ${x.needs.map((n) => `<div class="check-row"><label class="check"><input type="checkbox" data-act="toggle-need" data-series="${x.id}" data-id="${n.id}"${n.done ? ' checked' : ''}><span>${esc(n.text)}</span></label>
+          <button class="ghost" data-act="del-need" data-series="${x.id}" data-id="${n.id}" aria-label="削除">×</button></div>`).join('')}
+        <form data-form="need" data-id="${x.id}" class="inline-form"><input name="text" required placeholder="調べること・用意するものを足す"><button class="btn">追加</button></form>
+      </section></div>`;
+  }
+
   // ---------- 各ページ ----------
   function home() {
     const active = C.sortPlans(state.plans).filter((p) => p.status !== '公開済み').slice(0, 4);
     const recent = [...state.ideas].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created).slice(0, 5);
     const tip = state.tips.length ? state.tips[Math.floor(Math.random() * state.tips.length)] : null;
+    const next = sortSeries(state.series).filter((x) => x.status !== '公開済み').slice(0, 2);
     return `<h1>有料note準備帳</h1>
       <p class="sub">有料記事を出すまでに気に留めておくこと、記事の材料、売上を一か所にまとめておくためのアプリです。</p>
+      ${timerCard(true)}
       ${tip ? `<section class="hero"><div><small>今日の心得（${esc(tip.cat)}）</small><p class="tip-today">${esc(tip.text)}</p></div><a class="btn" href="#/tips">心得を見る</a></section>` : ''}
       <div class="split">
-        <section><div class="title-row"><h2>進めている記事</h2><a href="#/plans">すべて</a></div>
+        <section>${next.length ? `<div class="title-row"><h2>次の note</h2><a href="#/series">すべて</a></div><div class="stack">${next.map(seriesCard).join('')}</div>` : ''}
+          <div class="title-row spaced"><h2>進めている有料記事</h2><a href="#/plans">すべて</a></div>
           ${active.length ? `<div class="stack">${active.map(planCard).join('')}</div>` : '<p class="empty">まだありません。<a href="#/plans">記事プラン</a>から追加できます。</p>'}
           <section class="panel">${incomeMeter(new Date().getFullYear())}</section></section>
         <section>${ideaForm()}
@@ -182,25 +300,41 @@
           <button class="ghost" data-act="edit-check" data-id="${c.id}">直す</button>
           <button class="ghost" data-act="del-check" data-id="${c.id}">削除</button></span></li>`).join('')}</ul>
         <form data-form="check" class="inline-form"><input name="text" required placeholder="項目を足す"><button class="btn">追加</button></form></section>
+      <section class="panel"><h2>勉強タイマーの区分</h2>
+        <form data-form="studycats"><label class="field">読点（、）区切りで書く。勉強記録.xlsx の区分とそろえておくと、貼り付けたあとの集計がそのまま使えます<input name="cats" value="${esc(state.studyCats.join('、'))}" required></label>
+        <div class="actions"><button class="btn">保存</button></div></form></section>
       <section class="panel"><h2>ネタ帳の分類</h2>
         <form data-form="tags"><label class="field">読点（、）区切りで書く<input name="tags" value="${esc(state.ideaTags.join('、'))}" required></label>
         <div class="actions"><button class="btn">保存</button></div></form></section>
       <section class="panel"><h2>バックアップ</h2>
         <p class="sub">記録はこのブラウザの中（localStorage）にだけ保存され、外部には送られません。別の端末に移すときや、念のための控えに使ってください。</p>
-        <div class="actions"><button class="btn" data-act="export">書き出す（JSON）</button><button data-act="import">読み込む</button><button class="ghost" data-act="reset">すべて消して初期状態に戻す</button></div></section>`;
+        <div class="actions"><button class="btn" data-act="export">書き出す（JSON）</button><button data-act="merge">追加で読み込む（今の記録は残す）</button><button data-act="import">読み込んで置き換える</button><button class="ghost" data-act="reset">すべて消して初期状態に戻す</button></div></section>`;
   }
 
   // ---------- 描画 ----------
   function render() {
     const [, page = '', arg] = location.hash.match(/^#\/([^/]*)\/?(.*)$/) || [];
     renderNav(page);
-    const view = { '': home, tips, ideas, plans, plan: () => plan(arg), money, data }[page] || home;
+    const view = { '': home, series: () => (arg ? seriesDetail(arg) : seriesList()), timer, tips, ideas, plans, plan: () => plan(arg), money, data }[page] || home;
     const y = scrollY, sameView = main.dataset.page === page + arg;
-    main.innerHTML = view();
+    const bar = state.timer && page !== 'timer' && page !== ''
+      ? `<div class="running"><a href="#/timer"><i class="rec"></i>${esc(state.timer.cat)}　<span data-elapsed>${elapsed()}</span></a><button class="btn" data-act="timer-stop">止めて記録</button></div>` : '';
+    main.innerHTML = bar + view();
     main.dataset.page = page + arg;
     if (sameView) scrollTo(0, y); else { scrollTo(0, 0); main.focus({ preventScroll: true }); }
   }
   addEventListener('hashchange', render);
+  // 経過時間だけを毎秒書き換える
+  setInterval(() => {
+    if (!state.timer) return;
+    const t = elapsed();
+    document.querySelectorAll('[data-elapsed]').forEach((el) => { el.textContent = t; });
+  }, 1000);
+  // 別のタブで記録が変わったら読み直す（2つのタブでタイマーが食い違わないように）
+  addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    try { state = C.normalize(JSON.parse(e.newValue), D); render(); } catch { /* 壊れた値は無視 */ }
+  });
 
   // ---------- ダイアログ ----------
   function ask(title, fields, onOk) {
@@ -230,6 +364,16 @@
       toast('保存しました');
     }
     if (kind === 'money') { state.money.push({ id: C.uid(), created: Date.now(), kind: v.kind, date: v.date, planId: v.planId, label: v.label.trim(), amount: Number(v.amount) }); moneyYear = Number(v.date.slice(0, 4)); toast('記録しました'); }
+    if (kind === 'series') {
+      const x = state.series.find((s) => s.id === f.dataset.id);
+      Object.assign(x, { no: v.no, title: v.title.trim(), status: v.status, date: v.date, url: v.url.trim(), aim: v.aim, outline: v.outline, memo: v.memo });
+      toast('保存しました');
+    }
+    if (kind === 'need') { state.series.find((s) => s.id === f.dataset.id).needs.push({ id: C.uid(), text: v.text.trim(), done: false }); }
+    if (kind === 'studycats') {
+      const cats = v.cats.split(/[、,，]/).map((s) => s.trim()).filter(Boolean);
+      if (cats.length) { state.studyCats = [...new Set(cats)]; toast('区分を保存しました'); }
+    }
     if (kind === 'check') { state.checks.push({ id: C.uid(), text: v.text.trim() }); toast('項目を追加しました'); }
     if (kind === 'tags') {
       const tags = v.tags.split(/[、,，]/).map((s) => s.trim()).filter(Boolean);
@@ -245,6 +389,10 @@
   main.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'income-line') { state.incomeLine = Math.max(0, Number(t.value) || 0); save(); render(); }
+    if (t.dataset.act === 'toggle-need') {
+      const n = state.series.find((x) => x.id === t.dataset.series).needs.find((x) => x.id === t.dataset.id);
+      n.done = t.checked; save(); render();
+    }
     if (t.dataset.act === 'toggle-check') {
       const p = state.plans.find((x) => x.id === t.dataset.plan);
       if (t.checked) p.checked[t.dataset.id] = true; else delete p.checked[t.dataset.id];
@@ -253,7 +401,7 @@
   });
 
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-act]'); if (!b || b.dataset.act === 'toggle-check') return;
+    const b = e.target.closest('[data-act]'); if (!b || b.dataset.act === 'toggle-check' || b.dataset.act === 'toggle-need') return;
     const id = b.dataset.id, act = b.dataset.act;
     const find = (list) => list.find((x) => x.id === id);
     switch (act) {
@@ -265,6 +413,41 @@
       case 'del-money': snapThen(() => { state.money = state.money.filter((x) => x.id !== id); }, '記録を削除しました'); break;
       case 'del-check': snapThen(() => { state.checks = state.checks.filter((x) => x.id !== id); }, '項目を削除しました'); break;
       case 'del-plan': snapThen(() => { state.plans = state.plans.filter((x) => x.id !== id); location.hash = '#/plans'; }, '記事を削除しました'); break;
+      case 'timer-cat': {
+        const cat = b.dataset.cat;
+        if (state.timer && state.timer.cat === cat) stopTimer(); else startTimer(cat);
+        break;
+      }
+      case 'timer-stop': stopTimer(); break;
+      case 'edit-session': editSession(find(state.sessions)); break;
+      case 'del-session': snapThen(() => { state.sessions = state.sessions.filter((x) => x.id !== id); }, '記録を削除しました'); break;
+      case 'add-session': {
+        const x = { id: C.uid(), created: Date.now(), date: today(), cat: state.studyCats[0], min: 30, memo: '', copied: false };
+        ask('記録を手で追加', `<div class="grid2"><label class="field">日付<input type="date" name="date" value="${x.date}" required></label>
+          <label class="field">時間（分）<input type="number" name="min" min="1" value="30" required></label></div>
+          <label class="field">区分<select name="cat">${opts(state.studyCats)}</select></label>
+          <label class="field">内容<input name="memo"></label>`, (v) => {
+          state.sessions.push(Object.assign(x, { date: v.date, min: Math.max(1, Number(v.min) || 1), cat: v.cat, memo: v.memo.trim() }));
+        });
+        break;
+      }
+      case 'copy-sessions': {
+        const list = state.sessions.filter((x) => !x.copied);
+        copyText(C.sessionsTSV(list)).then(() => {
+          list.forEach((x) => { x.copied = true; }); save(); render();
+          toast(`${list.length} 件をコピーしました。勉強記録.xlsx の日次ログに貼り付けてください`);
+        }, () => toast('コピーできませんでした'));
+        break;
+      }
+      case 'new-series': ask('回を追加', `<div class="grid2"><label class="field">回<input name="no" type="number" min="0" value="${state.series.reduce((m, x) => Math.max(m, Number(x.no) || 0), 0) + 1}"></label>
+          <label class="field">公開予定日<input name="date" type="date"></label></div>
+          <label class="field">タイトル（仮）<input name="title" required></label>`, (v) => {
+          const x = { id: C.uid(), created: Date.now(), no: v.no, title: v.title.trim(), status: '予定', date: v.date, url: '', aim: '', outline: '', memo: '', needs: [] };
+          state.series.push(x); save(); location.hash = '#/series/' + x.id;
+        }); break;
+      case 'del-series': snapThen(() => { state.series = state.series.filter((x) => x.id !== id); location.hash = '#/series'; }, '回を削除しました'); break;
+      case 'del-need': snapThen(() => { const x = state.series.find((s) => s.id === b.dataset.series); x.needs = x.needs.filter((n) => n.id !== id); }, '項目を削除しました'); break;
+      case 'merge': $('#file').dataset.mode = 'merge'; $('#file').click(); break;
       case 'check-up': { const i = Number(b.dataset.i); [state.checks[i - 1], state.checks[i]] = [state.checks[i], state.checks[i - 1]]; save(); render(); break; }
       case 'edit-idea': { const x = find(state.ideas); ask('ネタを直す', `
         <div class="grid2"><label class="field">分類<select name="tag">${opts(state.ideaTags, x.tag)}</select></label><label class="field">日付<input type="date" name="date" value="${esc(x.date)}" required></label></div>
@@ -286,19 +469,40 @@
         const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `paid-note-kit-${today()}.json` });
         a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); break;
       }
-      case 'import': $('#file').click(); break;
+      case 'import': $('#file').dataset.mode = 'replace'; $('#file').click(); break;
       case 'reset': if (confirm('すべての記録を消して、初期状態に戻します。先に書き出しておくことをおすすめします。続けますか？')) { snapThen(() => { state = C.initialState(D); }, '初期状態に戻しました'); } break;
     }
   });
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise((ok, ng) => {
+      const ta = Object.assign(document.createElement('textarea'), { value: text });
+      document.body.append(ta); ta.select();
+      const done = document.execCommand('copy'); ta.remove();
+      done ? ok() : ng();
+    });
+  }
 
   $('#file').addEventListener('change', async (e) => {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      if (!parsed || !Array.isArray(parsed.tips)) throw new Error();
-      snapThen(() => { state = C.normalize(parsed, D); }, '読み込みました');
-    } catch { toast('読み込めませんでした。このアプリで書き出した JSON を選んでください'); }
+      if (!parsed || typeof parsed !== 'object') throw new Error();
+      if (e.target.dataset.mode === 'merge') {
+        const snap = JSON.stringify(state);
+        const added = C.merge(state, parsed);
+        save(); render();
+        const names = { series: 'note予定', plans: '記事プラン', ideas: 'ネタ', sessions: '勉強記録', money: 'お金', tips: '心得' };
+        const msg = Object.entries(added).map(([k, n]) => `${names[k]} ${n} 件`).join('、');
+        toast(msg ? `追加しました：${msg}` : '新しく足すものはありませんでした', !!msg);
+        if (msg) undoSnap = snap;
+      } else {
+        if (!Array.isArray(parsed.tips)) throw new Error();
+        snapThen(() => { state = C.normalize(parsed, D); }, '読み込みました');
+      }
+    } catch { toast('読み込めませんでした。JSON ファイルを選んでください'); }
   });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

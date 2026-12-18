@@ -106,10 +106,41 @@ dialog h2 { margin: 0; font-size: 1.15rem; }
 #toast.show { display: flex; }
 #toast button { background: none; border: 0; color: inherit; text-decoration: underline; padding: 8px 0; }
 
+/* 勉強タイマー */
+.timer-face { margin-top: 18px; }
+.timer-face.on { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok-soft); }
+.timer-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.elapsed { font-size: clamp(2.4rem, 8vw, 3.6rem); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.timer-face.on .elapsed { color: var(--ok); }
+.btn.stop { background: var(--ok); border-color: var(--ok); min-height: 52px; padding: 8px 26px; font-size: 1.05rem; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 16px; }
+.cat-grid.compact { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.cat { min-height: 56px; text-align: left; line-height: 1.35; display: flex; flex-direction: column; justify-content: center; }
+.cat-grid.compact .cat { min-height: 46px; font-size: .9rem; }
+.cat.on { background: var(--ok); border-color: var(--ok); color: var(--btn-ink); font-weight: 700; }
+.cat.on small { color: inherit; opacity: .9; font-weight: 400; }
+.rec { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); margin-right: 6px; animation: blink 1.4s infinite; vertical-align: middle; }
+@keyframes blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rec { animation: none; } }
+.running { position: sticky; top: 0; z-index: 3; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--ok-soft); border: 1px solid var(--ok); border-radius: 10px; padding: 6px 8px 6px 14px; margin-bottom: 16px; }
+.running a { color: var(--ink); text-decoration: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.running .btn { background: var(--ok); border-color: var(--ok); }
+.sessions .date-head { font-weight: 700; color: var(--sub); font-size: .86rem; padding-top: 16px; border-top: 0; }
+.sessions small { display: block; }
+.list li > span.num { flex: none; }
+.title-row.spaced { margin-top: 24px; }
+.check-row { display: flex; align-items: flex-start; gap: 4px; border-top: 1px solid var(--line); }
+.check-row .check { flex: 1; border-top: 0; }
+.check-row button { flex: none; padding: 4px 10px; }
+
 @media (max-width: 760px) {
   body { display: block; }
   #nav { position: fixed; inset: auto 0 0; height: auto; display: flex; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: var(--paper); border: 0; border-top: 1px solid var(--line); z-index: 4; }
-  #nav a { flex: 1; text-align: center; padding: 12px 0; font-size: .74rem; white-space: nowrap; }
+  #nav a { flex: 1; text-align: center; padding: 12px 0; font-size: .72rem; white-space: nowrap; position: relative; }
+  #nav .rec { position: absolute; top: 5px; right: 6px; margin: 0; }
+  .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cat-grid.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cat-grid.compact .cat { font-size: .8rem; padding: 4px 6px; }
   #nav .narrow { display: inline; }
   #nav .wide, .brand { display: none; }
   main { padding: 18px 12px 110px; }

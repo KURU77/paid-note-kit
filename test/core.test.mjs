@@ -51,3 +51,45 @@ test('プランの並び: 予定日あり → 日付なし → 公開済み', ()
   ];
   assert.deepEqual(C.sortPlans(ps).map((p) => p.id), [4, 3, 2, 1]);
 });
+
+test('追加で読み込むと、同じ id は増えない', () => {
+  const s = C.initialState(D);
+  const add = { series: [{ id: 's1', title: 'a' }], plans: [{ id: 'p1' }], sessions: [{ id: 'x1', min: 5 }] };
+  assert.deepEqual(C.merge(s, add), { series: 1, plans: 1, sessions: 1 });
+  assert.deepEqual(s.series[0].needs, []);
+  assert.deepEqual(s.plans[0].checked, {});
+  assert.deepEqual(C.merge(s, add), {});
+  assert.equal(s.series.length, 1);
+});
+
+test('週の始まりは月曜日', () => {
+  assert.equal(C.weekStart('2026-12-18'), '2026-12-14'); // 金
+  assert.equal(C.weekStart('2026-12-20'), '2026-12-14'); // 日
+  assert.equal(C.weekStart('2026-12-21'), '2026-12-21'); // 月
+  assert.equal(C.weekStart('2027-01-01'), '2026-12-28'); // 年をまたぐ
+});
+
+test('勉強時間の集計と表示', () => {
+  const ss = [
+    { date: '2026-12-18', cat: '人文科学', min: 90 },
+    { date: '2026-12-18', cat: '院試', min: 30 },
+    { date: '2026-12-15', cat: '人文科学', min: 20 },
+    { date: '2026-12-13', cat: '人文科学', min: 999 },
+  ];
+  const s = C.studySummary(ss, '2026-12-18');
+  assert.equal(s.today, 120);
+  assert.equal(s.week, 140);
+  assert.deepEqual(s.byCat, { 人文科学: 110, 院試: 30 });
+  assert.equal(C.hm(140), '2時間20分');
+  assert.equal(C.hm(45), '45分');
+  assert.equal(C.clock(3725000), '1:02:05');
+  assert.equal(C.minutesBetween(0, 89 * 1000), 1);
+});
+
+test('Excel に貼る形（日付・区分・内容・時間）', () => {
+  const tsv = C.sessionsTSV([
+    { date: '2026-12-19', cat: '院試', min: 30, start: 2, memo: '' },
+    { date: '2026-12-18', cat: '人文科学', min: 90, start: 1, memo: '日本史\tテーマ1\n2' },
+  ]);
+  assert.equal(tsv, '2026/12/18\t人文科学\t日本史 テーマ1 2\t90\n2026/12/19\t院試\t\t30');
+});

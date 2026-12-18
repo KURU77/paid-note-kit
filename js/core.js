@@ -10,6 +10,10 @@
       tips: d.tips.map(([cat, text, src]) => ({ id: uid(), cat, text, src: src || '' })),
       checks: d.checks.map((text) => ({ id: uid(), text })),
       ideaTags: [...d.ideaTags],
+      studyCats: [...d.studyCats],
+      series: [],
+      sessions: [],
+      timer: null,
       plans: [],
       ideas: [],
       money: [],
@@ -28,6 +32,10 @@
       tips: arr(s.tips, base.tips),
       checks: arr(s.checks, base.checks),
       ideaTags: arr(s.ideaTags, base.ideaTags),
+      studyCats: arr(s.studyCats, base.studyCats),
+      series: arr(s.series, []).map((x) => ({ needs: [], ...x })),
+      sessions: arr(s.sessions, []),
+      timer: s.timer && Number.isFinite(s.timer.start) ? s.timer : null,
       plans: arr(s.plans, []).map((p) => ({ checked: {}, ...p })),
       ideas: arr(s.ideas, []),
       money: arr(s.money, []),
@@ -66,7 +74,52 @@
     return [...plans].sort((a, b) => rank(a) - rank(b) || (a.date || '').localeCompare(b.date || '') || (b.created || 0) - (a.created || 0));
   }
 
-  const api = { uid, initialState, normalize, checkProgress, yearSummary, years, sortPlans };
+  // 別のデータを今の記録に足す。同じ id のものは足さない（同じファイルを二度読んでも増えない）
+  const MERGE_KEYS = ['series', 'plans', 'ideas', 'sessions', 'money', 'tips'];
+  function merge(s, add) {
+    const added = {};
+    for (const k of MERGE_KEYS) {
+      if (!Array.isArray(add && add[k])) continue;
+      const have = new Set(s[k].map((x) => x.id));
+      const fresh = add[k].filter((x) => x && x.id && !have.has(x.id));
+      s[k].push(...fresh.map((x) => (k === 'series' ? { needs: [], ...x } : k === 'plans' ? { checked: {}, ...x } : x)));
+      if (fresh.length) added[k] = fresh.length;
+    }
+    return added;
+  }
+
+  // ---- 勉強時間 ----
+  const pad = (n) => String(n).padStart(2, '0');
+  const localDate = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const minutesBetween = (start, end) => Math.round((end - start) / 60000);
+  // その日を含む週の月曜日
+  function weekStart(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
+    return localDate(dt.getTime());
+  }
+  const clock = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 3600)}:${pad(Math.floor(t / 60) % 60)}:${pad(t % 60)}`; };
+  const hm = (min) => (min >= 60 ? `${Math.floor(min / 60)}時間${min % 60 ? (min % 60) + '分' : ''}` : `${min}分`);
+
+  function studySummary(sessions, dateStr) {
+    const wk = weekStart(dateStr);
+    let today = 0, week = 0; const byCat = {};
+    for (const x of sessions) {
+      const m = Number(x.min) || 0;
+      if (x.date === dateStr) today += m;
+      if (x.date && weekStart(x.date) === wk) { week += m; byCat[x.cat] = (byCat[x.cat] || 0) + m; }
+    }
+    return { today, week, byCat, weekStart: wk };
+  }
+
+  // 勉強記録.xlsx の「日次ログ」A〜D列（日付・区分・内容・時間）にそのまま貼れる形
+  function sessionsTSV(sessions) {
+    return [...sessions].sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.start || 0) - (b.start || 0))
+      .map((x) => [x.date.replace(/-/g, '/'), x.cat, (x.memo || '').replace(/[\t\r\n]+/g, ' '), Number(x.min) || 0].join('\t')).join('\n');
+  }
+
+  const api = { merge, localDate, minutesBetween, weekStart, clock, hm, studySummary, sessionsTSV, uid, initialState, normalize, checkProgress, yearSummary, years, sortPlans };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Core = api;
 })(this);
