@@ -36,6 +36,10 @@
   }
 
   // ---------- 部品 ----------
+  // 検索窓。右端の×で入力を一度に消せる（文字があるときだけ出す）
+  const searchBox = (id, label, value, placeholder) => `<label class="field search">${label}<span class="search-wrap">
+      <input type="search" id="${id}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off">
+      <button type="button" class="search-clear" data-act="clear-search" data-for="${id}" aria-label="入力を消す"${value ? '' : ' hidden'}>×</button></span></label>`;
   const opts = (list, sel) => list.map((v) => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
   function planCard(p) {
     const pr = C.checkProgress(p, state.checks);
@@ -216,7 +220,7 @@
     const cats = tipCatsAll();
     return `<h1>心得</h1>
       <p class="sub">普段から気に留めておくこと。自分用に書き換えたり足したりしてください。税金や制度の話は年度で変わるので、出典の欄に確かめた日を残しておくと安心です。</p>
-      <label class="field search">絞り込み<input type="search" id="tip-q" value="${esc(tipQuery)}" placeholder="例：引用、写真、扶養"></label>
+      ${searchBox('tip-q', '絞り込み', tipQuery, '例：引用、写真、扶養')}
       <form class="panel" data-form="tip"><h2>心得を足す</h2>
         <div class="grid2"><label class="field">分類<input name="cat" list="tip-cats" required value="${esc(state.tipCats[0] || '')}"><datalist id="tip-cats">${opts(cats)}</datalist></label>
         <label class="field">出典・確かめた日（任意）<input name="src" placeholder="例：国税庁 2027/1 確認"></label></div>
@@ -383,6 +387,7 @@
   });
 
   main.addEventListener('input', (e) => {
+    if (e.target.type === 'search') { const x = $(`.search-clear[data-for="${e.target.id}"]`); if (x) x.hidden = !e.target.value; }
     // 一覧だけ描き直す（入力欄を作り直すと日本語入力の変換が切れるため）
     if (e.target.id === 'tip-q') { tipQuery = e.target.value; $('#tip-blocks').innerHTML = tipBlocks(); }
   });
@@ -419,6 +424,13 @@
         break;
       }
       case 'timer-stop': stopTimer(); break;
+      case 'clear-search': {
+        const input = document.getElementById(b.dataset.for);
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        break;
+      }
       case 'edit-session': editSession(find(state.sessions)); break;
       case 'del-session': snapThen(() => { state.sessions = state.sessions.filter((x) => x.id !== id); }, '記録を削除しました'); break;
       case 'add-session': {

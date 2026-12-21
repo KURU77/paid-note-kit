@@ -51,6 +51,12 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ok); flex:
 .field > :is(input, select, textarea) { display: block; margin-top: 4px; font-size: 1rem; color: var(--ink); }
 .field.inline > input { max-width: 180px; }
 .field.search { max-width: 420px; }
+.search-wrap { position: relative; display: block; margin-top: 4px; }
+.search-wrap input { padding-right: 44px; font-size: 1rem; color: var(--ink); }
+.search-wrap input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; } /* ブラウザ標準の×と重ならないように */
+.search-clear { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--sub); font-size: 1.25rem; line-height: 1; }
+.search-clear:hover { background: var(--accent-soft); color: var(--accent); }
+.search-clear[hidden] { display: none; }
 .grid2, .grid3 { display: grid; gap: 0 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
